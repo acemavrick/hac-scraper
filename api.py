@@ -51,8 +51,8 @@ async def get_order_status(request: Request, uid: str):
     runningTasks = request.app.state.runningTasks
     for task in runningTasks:
         if task._id == uid:
-            return Response(status_code=200, detail="Finished") if task.get_status() \
-                else Response(status_code=202, detail="Processing")
+            return Response(status_code=200) if task.get_status() \
+                else Response(status_code=202)
     raise HTTPException(status_code=404, detail="Order not found")
 
 @app.post("/order/submit")

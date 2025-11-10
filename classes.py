@@ -4,7 +4,8 @@ from uuid import uuid4
 import time
 import shutil
 from pathlib import Path
-from scrapingManager import run_scraping
+import scrapingManager
+from multiprocessing import Process
 
 TEMP_DIR = "./temp"
 OUT_DIR = "./out"
@@ -25,8 +26,8 @@ class OrderTask:
 
     # generated fields
     _id: str
-    _runningProcess: asyncio.Task  # task running on another thread
-    _task_output_dir: str # dir for the task's output (temp data)
+    _runningProcess: any # the running process that does the scraping
+    _task_output_dir: Path # dir for the task's output (temp data)
     _submitAt: float | None  # timestamp when task was submitted
     _doneAt: float | None    # timestamp when task completed
 
@@ -45,24 +46,41 @@ class OrderTask:
         self._runningProcess = None
     
     def start(self):
-        # start the scraping process, in a new thread/process/whatever
-        self._runningProcess = asyncio.create_task(run_scraping(self._id, self.username, self.password, self.tasks, self._task_output_dir))
-        self._runningProcess.add_done_callback(lambda task: self._on_task_done())
+        # start the scraping process, in a new process to isolate cwd and filesystem
+        self._runningProcess = Process(
+            target=scrapingManager.run_scraping,
+            # id, username, password, tasks, output_dir
+            args=(self._id, self.username, self.password, self.tasks, self._task_output_dir),
+            daemon=True
+        )
+        self._runningProcess.start()
 
+        # make a new Task to monitor the process without blocking
+        asyncio.create_task(self._monitor_process())
+    
+    async def _monitor_process(self):
+        while self._runningProcess.is_alive():
+            await asyncio.sleep(1)  # check every second
+        self._runningProcess.join()  # ensure process has finished
+        self._on_task_done(None)  # call the done handler
+    
     def get_status(self) -> bool:
-        return self._runningProcess.done() if self._runningProcess else False
+        return self._runningProcess.is_alive() if self._runningProcess else False
 
-    def _on_task_done(self):
+    def _on_task_done(self, task: asyncio.Task):
         # find output file
-        output_file = self._task_output_dir / "output.json"
-        if not output_file.exists():
-            return
-        
-        # copy over to the output dir
-        shutil.copy(output_file, Path(OUT_DIR) / f"{self.username}_{self._id}.json")
-
-        # delete the temporary data dir
-        shutil.rmtree(self._task_output_dir)
-
+        try:
+            self._doneAt = time.time()
+            output_file = self._task_output_dir / "output.json"
+            if not output_file.exists():
+                return
+            out_dir = Path(OUT_DIR)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            asyncio.create_task(
+                asyncio.to_thread(shutil.copy, output_file, out_dir / f"{self.username}_{self._id}.json")
+            )
+        except Exception as e:
+            print(f"Error occurred while copying output file: {e}")
+        finally:
         # set the done at timestamp
-        self._doneAt = time.time()
+            self._doneAt = time.time()

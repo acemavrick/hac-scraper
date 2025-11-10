@@ -157,8 +157,6 @@ async def mainRunner():
                 await browser.close()
             gc.collect()
 
-
-
 if __name__ == "__main__":
     import asyncio
     asyncio.run(mainRunner())
