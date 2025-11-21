@@ -11,6 +11,9 @@ app = FastAPI(
     title="Scraper API",
     version="0.1.0",
     default_response_class=ORJSONResponse,
+    swagger_ui_parameters={
+        "supportedSubmitMethods": [],
+    }
 )
 
 # ensure key dirs
@@ -20,6 +23,7 @@ Path(classes.OUT_DIR).mkdir(parents=True, exist_ok=True)
 # will need a better way to manage running tasks
 app.state.runningTasks: list[classes.OrderTask] = []
 
+@app.get("/")
 @app.get("/health")
 async def health():
     return {"status": "ok"}

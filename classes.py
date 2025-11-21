@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 import scrapingManager
 from multiprocessing import Process
+import uvloop
 
 TEMP_DIR = "./temp"
 OUT_DIR = "./out"
@@ -30,6 +31,7 @@ class OrderTask:
     _task_output_dir: Path # dir for the task's output (temp data)
     _submitAt: float | None  # timestamp when task was submitted
     _doneAt: float | None    # timestamp when task completed
+    _taskFinished: bool = False # to aid with "get_status"
 
     def __init__(self, username: str, password: str, tasks: list[str]):
         # generate stuff like id, output dir, etc.
@@ -62,23 +64,21 @@ class OrderTask:
         while self._runningProcess.is_alive():
             await asyncio.sleep(1)  # check every second
         self._runningProcess.join()  # ensure process has finished
-        self._on_task_done(None)  # call the done handler
+        self._on_task_done()  # call the done handler
     
     def get_status(self) -> bool:
-        return self._runningProcess.is_alive() if self._runningProcess else False
+        return self._doneAt is not None
 
-    def _on_task_done(self, task: asyncio.Task):
+    async def _on_task_done(self):
         # find output file
         try:
-            self._doneAt = time.time()
             output_file = self._task_output_dir / "output.json"
             if not output_file.exists():
                 return
             out_dir = Path(OUT_DIR)
             out_dir.mkdir(parents=True, exist_ok=True)
-            asyncio.create_task(
-                asyncio.to_thread(shutil.copy, output_file, out_dir / f"{self.username}_{self._id}.json")
-            )
+            await asyncio.to_thread(shutil.copyfile, output_file, out_dir / f"{self.username}_{self._id}.json")
+
         except Exception as e:
             print(f"Error occurred while copying output file: {e}")
         finally:

@@ -2,6 +2,8 @@ import asyncio
 import os
 import orjson
 from pathlib import Path
+import time
+import uvloop
 
 from random import randint
 import scrapingMain as scraping
@@ -17,12 +19,12 @@ def write_env(username: str, password: str, tasks: list[str]):
     with open(".env", "wb") as f:
         f.write(orjson.dumps(env_data))
 
-def run_scraping(id: str, username: str, password: str, tasks: list[str], output_dir: Path):
+def run_scraping(id: str, username: str, password: str, tasks: list[str], temp_dir: Path):
     # ensure output directory exists
-    output_dir.mkdir(parents=True, exist_ok=True)
+    temp_dir.mkdir(parents=True, exist_ok=True)
 
     # set cwd
-    os.chdir(output_dir)
+    os.chdir(temp_dir)
     write_env(username, password, tasks)
 
     with open("log.txt", "w") as log_file:
@@ -32,28 +34,35 @@ def run_scraping(id: str, username: str, password: str, tasks: list[str], output
 
     # start the scraping process
     print("Starting scraping task...", id, username, tasks)
-    asyncio.run(
+    startTime = time.perf_counter()
+    uvloop.run(
         scraping.mainRunner()
     )
-    print("Scraping task done.", id)
+    endTime = time.perf_counter()
+    total_time_secs = endTime - startTime
+    print("Scraping task done for", id, "took", total_time_secs, "seconds")
 
-    # # wait for 10 seconds
-    # i = randint(3, 40)
-    # await asyncio.sleep(i)
+    # package the output file in a json
+    output_dict = {}
+    output_dict["id"] = id
+    output_dict["username"] = username
+    output_dict["tasks"] = tasks
+    output_dict["time_s"] = total_time_secs
 
-    # # write a file with the output
-    # output_data = {
-    #     "username": username,
-    #     "password": password,
-    #     "tasks": tasks,
-    #     "output_dir": str(output_dir),
-    #     "status": "done",
-    #     "id": id,
-    #     "time": i
-    # }
+    # now we can read in each task output and add to output dict
+    for task in tasks:
+        out_file = Path(f"{task}.out")
+        if out_file.exists():
+            with open(out_file, "rb") as f:
+                task_data = orjson.loads(f.read())
+            output_dict[task] = task_data
+        else:
+            output_dict[task] = None  # indicate failure / no data
     
-    # with open(output_dir / "output.json", "wb") as f:
-    #     f.write(orjson.dumps(output_data))
-    
-    # # we're done for the demo.
-    # return True
+    # write final output json
+    # write into cwd, will be copied by parent process
+    with open("output.json", "wb") as f:
+        f.write(orjson.dumps(output_dict))
+    print("Output written for task", id)
+    print("done")
+    return
