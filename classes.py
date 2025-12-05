@@ -64,16 +64,18 @@ class OrderTask:
         while self._runningProcess.is_alive():
             await asyncio.sleep(1)  # check every second
         self._runningProcess.join()  # ensure process has finished
-        self._on_task_done()  # call the done handler
+        await self._on_task_done()  # call the done handler
     
     def get_status(self) -> bool:
         return self._doneAt is not None
 
     async def _on_task_done(self):
         # find output file
+        print("Task completed for", self._id)
         try:
-            output_file = self._task_output_dir / "output.json"
+            output_file = self._task_output_dir / f"out.dat"
             if not output_file.exists():
+                print(f"Output file {output_file} not found for task {self._id}")
                 return
             out_dir = Path(OUT_DIR)
             out_dir.mkdir(parents=True, exist_ok=True)
@@ -82,5 +84,5 @@ class OrderTask:
         except Exception as e:
             print(f"Error occurred while copying output file: {e}")
         finally:
-        # set the done at timestamp
+            # set the done at timestamp
             self._doneAt = time.time()

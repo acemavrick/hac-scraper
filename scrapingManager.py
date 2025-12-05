@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import os
 import orjson
 from pathlib import Path
@@ -7,6 +8,27 @@ import uvloop
 
 from random import randint
 import scrapingMain as scraping
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+from cryptography.hazmat.primitives import hashes
+from cryptography.fernet import Fernet
+
+def encrypt(password: str, data: bytes) -> bytes:
+    # we need to encrypt in a way that the client can decrypt easily
+    salt = os.urandom(32)
+    kdf = PBKDF2HMAC(
+        algorithm=hashes.SHA256(),
+        length=32,
+        # use cryptographically secure random var for salt
+        # we will store the salt
+        salt=salt,
+        iterations=480000,
+    )
+    key = base64.urlsafe_b64encode(kdf.derive(password.encode()))
+    fernet = Fernet(key)
+    encrypted = fernet.encrypt(data)
+    # prepend salt to encrypted data for storage
+    encrypted_with_salt = salt + encrypted
+    return encrypted_with_salt
 
 def write_env(username: str, password: str, tasks: list[str]):
     env_data = {
@@ -61,8 +83,13 @@ def run_scraping(id: str, username: str, password: str, tasks: list[str], temp_d
     
     # write final output json
     # write into cwd, will be copied by parent process
-    with open("output.json", "wb") as f:
-        f.write(orjson.dumps(output_dict))
+    outJSON = orjson.dumps(output_dict)
+    encrypted_output = encrypt(password, outJSON)
+    print("Output encrypted for task", id)
+
+    # if enabled, encrypt w/password as key
+    with open(f"out.dat", "wb") as f:
+        f.write(encrypted_output)
     print("Output written for task", id)
     print("done")
-    return
+    exit(0)

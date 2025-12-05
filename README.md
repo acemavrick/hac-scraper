@@ -12,7 +12,7 @@ An api that can be queried to return JSON data scraped from PowerSchool's Home A
     - [x] Parsing
     - [x] Output
   - [ ] Attendance
-    - [ ] Downloading
+    - [x] Downloading
     - [ ] Parsing
     - [ ] Output
   - [ ] Transcripts
@@ -20,6 +20,7 @@ An api that can be queried to return JSON data scraped from PowerSchool's Home A
     - [ ] Parsing
     - [ ] Output
 - [ ] Rewrite the API
+  - [x] implement encryption
   - [x] Convert to multiprocessing to run the scraping
   - [ ] Implement better process management and tracking
 - [ ] Deploy

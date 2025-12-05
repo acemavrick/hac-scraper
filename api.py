@@ -46,12 +46,10 @@ async def get_status(request: Request, key: str):
 @app.get("/order/status/{uid:path}")
 async def get_order_status(request: Request, uid: str):
     # catch everything after /order/status/ as uid (may include slashes)
-    print("uid", uid)
     uid = uid.rstrip("/")  # normalize a trailing slash if present
     # ensure uid is properly formed
     if not uid or "/" in uid or any(c not in "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-" for c in set(uid)):
         raise HTTPException(status_code=400, detail="Invalid order ID")
-    print(uid)
     runningTasks = request.app.state.runningTasks
     for task in runningTasks:
         if task._id == uid:
