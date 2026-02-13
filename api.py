@@ -1,72 +1,122 @@
-from fastapi import FastAPI, Response
-from fastapi.exceptions import HTTPException
-from fastapi.responses import ORJSONResponse, FileResponse
-import uvloop
+import asyncio
+from contextlib import asynccontextmanager
 from pathlib import Path
+
+import uvloop
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import ORJSONResponse, FileResponse
+from fastapi.middleware.cors import CORSMiddleware
+
+import browser
+import config
+import log
 import classes
 
 uvloop.install()
 
+
+# ── task store (replaces the old list) ──────────────────────────
+
+task_store: dict[str, classes.OrderTask] = {}
+
+
+async def _ttl_cleanup():
+    """periodically evict completed orders older than TTL"""
+    import time
+    while True:
+        await asyncio.sleep(60)
+        now = time.time()
+        to_delete = []
+        for uid, order in task_store.items():
+            if order.is_terminal():
+                done_at = order.timestamps.get("done")
+                if done_at and (now - done_at) > config.TASK_TTL_SECONDS:
+                    to_delete.append(uid)
+        for uid in to_delete:
+            del task_store[uid]
+            log.debug("api", f"evicted completed order {uid[:8]}")
+
+
+# ── lifespan ────────────────────────────────────────────────────
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # startup
+    Path(config.TEMP_DIR).mkdir(parents=True, exist_ok=True)
+    Path(config.OUT_DIR).mkdir(parents=True, exist_ok=True)
+    await browser.startup()
+    cleanup_task = asyncio.create_task(_ttl_cleanup())
+    log.good("api", f"ready on port {config.PORT}")
+
+    yield
+
+    # shutdown
+    cleanup_task.cancel()
+    # cancel any in-flight scraping tasks
+    for order in task_store.values():
+        if order._task and not order._task.done():
+            order._task.cancel()
+    await browser.shutdown()
+    log.info("api", "shut down")
+
+
 app = FastAPI(
-    title="Scraper API",
-    version="0.1.0",
+    title="HAC Scraper API",
+    version="0.2.0",
     default_response_class=ORJSONResponse,
+    lifespan=lifespan,
 )
 
-# ensure key dirs
-Path(classes.TEMP_DIR).mkdir(parents=True, exist_ok=True)
-Path(classes.OUT_DIR).mkdir(parents=True, exist_ok=True)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=config.CORS_ORIGINS,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-# will need a better way to manage running tasks
-runningTasks: list[classes.OrderTask] = []
+
+# ── endpoints ───────────────────────────────────────────────────
 
 @app.get("/health")
 async def health():
     return {"status": "ok"}
 
-# locked endpoint, to see status of server
+
 @app.get("/allstatus")
-async def get_status(request: classes.AdminGetRequest):
-    # rando key btw
-    if request.key != "1412134a12":
-        return HTTPException(status_code=401, detail="Unauthorized")
+async def get_all_status(key: str):
+    """admin endpoint — pass key as query param"""
+    if key != config.ADMIN_KEY:
+        raise HTTPException(status_code=401, detail="unauthorized")
 
     return {
         "server": "online",
-        "num tasks": len(runningTasks),
-        "tasks": [(task._id, task.username, task.get_status(), task._submitAt, task._doneAt) for task in runningTasks],
+        "total_orders": len(task_store),
+        "orders": [order.to_status_dict() for order in task_store.values()],
     }
+
 
 @app.get("/order/status")
 async def get_order_status(uid: str):
-    for task in runningTasks:
-        if task._id == uid:
-            if task.get_status():
-                return Response(status_code=200)
-            else:
-                return Response(status_code=202)
-    return HTTPException(status_code=404, detail="Order not found")
+    order = task_store.get(uid)
+    if not order:
+        raise HTTPException(status_code=404, detail="order not found")
+
+    return order.to_status_dict()
+
 
 @app.post("/order/submit")
 async def submit_order(request: classes.SubmitOrderRequest):
-    u = request.u
-    p = request.p
-    t = request.t
-    
-    # submit the order here
-    newTask = classes.OrderTask(u, p, t)
-    runningTasks.append(newTask)
-    newTask.start()
-    return newTask._id
+    order = classes.OrderTask(request.u, request.p, request.t)
+    task_store[order.uid] = order
+    order.start()
+    log.info("api", f"order {order.uid[:8]} submitted ({len(request.t)} tasks)")
+    return {"uid": order.uid}
 
-# may need to implement info protection, possibly through requiring password hash
-# although requiring the uname *and* uid should be enough
+
 @app.get("/download")
 async def download_order(uname: str, uid: str):
-    # look in the outputs dir for the file
-    output_file = Path(classes.OUT_DIR) / f"{uname}_{uid}.json"
+    output_file = Path(config.OUT_DIR) / f"{uname}_{uid}.json"
     if not output_file.exists():
-        return HTTPException(status_code=404, detail="Order not found")
-    
-    # return the file
+        raise HTTPException(status_code=404, detail="order not found")
+
     return FileResponse(output_file)
