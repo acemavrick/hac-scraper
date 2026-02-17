@@ -12,8 +12,9 @@ import browser
 import config
 import log
 import parser
+from crypto import encrypt_data
 from enums import OrderStatus, SubTaskStatus
-from scraping import SubTaskType, ScrapeConfig
+from scrapingUtility import SubTaskType, ScrapeConfig
 
 if TYPE_CHECKING:
     from classes import OrderTask, SubTaskInfo
@@ -37,10 +38,16 @@ SEL_ATT_NEXT = 'a[title="Go to the next month"]'
 SEL_ATT_PREV = 'a[title="Go to the previous month"]'
 
 
+def _encrypted_write(path: Path, data: bytes, key: bytes, salt: bytes) -> None:
+    """encrypt and write data to disk — all disk writes go through here.
+    format: salt(32) || nonce(12) || ciphertext+tag"""
+    path.write_bytes(salt + encrypt_data(key, data))
+
+
 async def run_scraping(order: OrderTask, scrape_config: ScrapeConfig) -> None:
     """
     main entry point: acquires a semaphore slot, gets a browser context,
-    logs in, runs subtasks in parallel, writes output.
+    logs in, runs subtasks in parallel, writes encrypted output.
     """
     src = f"scraper:{scrape_config.username}"
     order.set_status(OrderStatus.QUEUED)
@@ -68,15 +75,15 @@ async def run_scraping(order: OrderTask, scrape_config: ScrapeConfig) -> None:
             order.set_status(OrderStatus.SCRAPING)
             results = await _run_subtasks(ctx, order, scrape_config, src)
 
-            # ── compile output ──────────────────────────────
+            # ── compile + encrypt output ────────────────────
             output = {
                 "username": scrape_config.username,
                 "status": "ok",
                 "tasks": results,
             }
-            out_path = Path(scrape_config.temp_dir) / "output.json"
-            out_path.write_bytes(orjson.dumps(output))
-            log.good(src, f"[{order.uid[:8]}] output written")
+            out_path = Path(scrape_config.temp_dir) / "output.enc"
+            _encrypted_write(out_path, orjson.dumps(output), scrape_config.derived_key, scrape_config.key_salt)
+            log.good(src, f"[{order.uid[:8]}] encrypted output written")
 
         except Exception as e:
             log.error(src, f"[{order.uid[:8]}] fatal: {e}\n{traceback.format_exc()}")
@@ -150,8 +157,6 @@ async def _dispatch(
             return await _scrape_simple(ctx, cfg.urls["transcript"], parser.parse_transcript, src, sub)
         case SubTaskType.SCHEDULE:
             return await _scrape_simple(ctx, cfg.urls["schedule"], parser.parse_schedule, src, sub)
-        case SubTaskType.ASSIGNMENTS:
-            return await _scrape_assignments(ctx, cfg, src, sub)
         case SubTaskType.ATTENDANCE:
             return await _scrape_attendance(ctx, cfg, src, sub)
 
@@ -182,59 +187,6 @@ async def _scrape_simple(
             raise
     except Exception as e:
         # only reclassify if we haven't already set a more specific error
-        if not SubTaskStatus.is_terminal(sub.status):
-            sub.set_error(str(e), SubTaskStatus.SCRAPING_FAILED)
-        raise
-    finally:
-        await page.close()
-
-
-# ── assignments (multi-dropdown, genuinely different flow) ─────
-
-async def _scrape_assignments(
-    ctx: BrowserContext, cfg: ScrapeConfig, src: str, sub: SubTaskInfo,
-) -> dict:
-    """
-    assignments require clicking through grading period dropdowns.
-    each "run" (e.g. 6-week period) is a separate page state.
-    """
-    page = await ctx.new_page()
-    try:
-        sub.set_status(SubTaskStatus.SCRAPING)
-        log.info(src, "scraping assignments...")
-        await page.goto(cfg.urls["assignments"])
-        await page.wait_for_load_state("domcontentloaded")
-
-        runs = {}
-        # HAC uses ui-id-6 through ui-id-9 for the four grading runs
-        for i in [6, 7, 8, 9]:
-            try:
-                await page.locator(SEL_ASSIGN_DROPDOWN).get_by_role(
-                    "button", name="Show All Items",
-                ).click()
-                await page.locator(f"#ui-id-{i}").click()
-                await page.get_by_role("button", name="Refresh View").click()
-                await page.get_by_role("button", name="Full View").click()
-
-                title = await page.locator(SEL_ASSIGN_INPUT).get_attribute("title")
-                runs[title] = await page.content()
-                log.info(src, f"  run {i} ({title}) scraped")
-            except Exception as e:
-                # some runs may not exist — that's fine
-                log.warn(src, f"  run {i} skipped: {e}")
-
-        if not runs:
-            raise RuntimeError("no assignment runs scraped")
-
-        sub.set_status(SubTaskStatus.DOWNLOADED)
-        sub.set_status(SubTaskStatus.PARSING)
-        log.info(src, "parsing assignments...")
-        try:
-            return parser.parse_assignments(runs)
-        except Exception as e:
-            sub.set_error(str(e), SubTaskStatus.PARSING_FAILED)
-            raise
-    except Exception as e:
         if not SubTaskStatus.is_terminal(sub.status):
             sub.set_error(str(e), SubTaskStatus.SCRAPING_FAILED)
         raise

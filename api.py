@@ -1,6 +1,7 @@
 import re
 import asyncio
 import secrets
+import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -39,6 +40,23 @@ async def _ttl_cleanup():
             log.debug("api", f"evicted completed order {uid[:8]}")
 
 
+def _cleanup_orphaned_temp():
+    """remove leftover temp dirs from previous crashes"""
+    temp = Path(config.TEMP_DIR)
+    if not temp.exists():
+        return
+    removed = 0
+    for child in temp.iterdir():
+        if child.is_dir():
+            try:
+                shutil.rmtree(child)
+                removed += 1
+            except OSError as e:
+                log.warn("api", f"failed to clean orphan {child.name}: {e}")
+    if removed:
+        log.info("api", f"cleaned {removed} orphaned temp dir(s)")
+
+
 # ── lifespan ────────────────────────────────────────────────────
 
 @asynccontextmanager
@@ -46,6 +64,7 @@ async def lifespan(app: FastAPI):
     # startup
     Path(config.TEMP_DIR).mkdir(parents=True, exist_ok=True)
     Path(config.OUT_DIR).mkdir(parents=True, exist_ok=True)
+    _cleanup_orphaned_temp()
     await browser.startup()
     cleanup_task = asyncio.create_task(_ttl_cleanup())
     log.good("api", f"ready on port {config.PORT}")
@@ -70,7 +89,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="HAC Scraper API",
-    version="0.3.0",
+    version="0.4.0",
     default_response_class=ORJSONResponse,
     lifespan=lifespan,
     swagger_ui_parameters={
@@ -133,12 +152,16 @@ async def submit_order(request: classes.SubmitOrderRequest):
 
 @app.get("/download")
 async def download_order(uname: str, uid: str):
-    """download completed order output as JSON"""
+    """download completed order output (encrypted)"""
     if not _SAFE_UNAME.match(uname):
         raise HTTPException(status_code=400, detail="invalid username format")
 
-    output_file = Path(config.OUT_DIR) / f"{uname}_{uid}.json"
+    output_file = Path(config.OUT_DIR) / f"data_{uname}_{uid}.enc"
     if not output_file.exists():
         raise HTTPException(status_code=404, detail="order not found")
 
-    return FileResponse(output_file)
+    return FileResponse(
+        output_file,
+        media_type="application/octet-stream",
+        filename=output_file.name,
+    )

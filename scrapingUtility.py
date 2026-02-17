@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import enum
 
 
@@ -6,7 +6,20 @@ class SubTaskType(enum.Enum):
     TRANSCRIPT = "transcript"
     SCHEDULE = "schedule"
     ATTENDANCE = "attendance"
-    ASSIGNMENTS = "assignments"
+    # ASSIGNMENTS = "assignments"
+
+    def __eq__(self, other):
+        if isinstance(other, SubTaskType):
+            return self.value == other.value
+        elif isinstance(other, str):
+            return self.value == other
+        return False
+
+    def __str__(self):
+        return self.value
+
+    def __hash__(self):
+        return hash(self.value)
 
 
 # handy lookup for validation
@@ -21,6 +34,8 @@ class ScrapeConfig:
     tasks: list[SubTaskType]
     base_url: str  # e.g. "https://home-access.cfisd.net/HomeAccess"
     temp_dir: str  # per-order temp dir
+    derived_key: bytes = field(default=b"", repr=False)
+    key_salt: bytes = field(default=b"", repr=False)
 
     @property
     def urls(self) -> dict[str, str]:

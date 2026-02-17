@@ -13,7 +13,8 @@ from pydantic import BaseModel, Field, field_validator
 import config
 import log
 from enums import OrderStatus, SubTaskStatus
-from scraping import SubTaskType, ScrapeConfig, VALID_TASK_NAMES
+from scrapingUtility import SubTaskType, ScrapeConfig, VALID_TASK_NAMES
+
 
 if TYPE_CHECKING:
     pass
@@ -164,6 +165,10 @@ class OrderTask:
     def start(self) -> None:
         """kick off scraping as a background asyncio task"""
         from scrapingManager import run_scraping
+        from crypto import derive_key
+
+        # derive encryption key from password (one-time ~300ms cost)
+        derived_key, salt = derive_key(self.password)
 
         scrape_config = ScrapeConfig(
             username=self.username,
@@ -171,10 +176,9 @@ class OrderTask:
             tasks=[SubTaskType(name) for name in self.subtasks],
             base_url=config.HAC_BASE_URL,
             temp_dir=str(self.temp_dir),
+            derived_key=derived_key,
+            key_salt=salt,
         )
-
-        # password handed off to scrape_config — no need to keep it around
-        self.password = ""
 
         async def _run_with_timeout() -> None:
             try:
@@ -210,10 +214,10 @@ class OrderTask:
 
         self.timestamps.mark("done")
 
-        # copy output to the out dir + clean up temp
-        output_file = self.temp_dir / "output.json"
+        # copy encrypted output to the out dir + clean up temp
+        output_file = self.temp_dir / "output.enc"
         if output_file.exists():
-            out_path = Path(config.OUT_DIR) / f"{self.username}_{self.uid}.json"
+            out_path = Path(config.OUT_DIR) / f"data_{self.username}_{self.uid}.enc"
             shutil.copy(output_file, out_path)
 
         if self.temp_dir.exists():
