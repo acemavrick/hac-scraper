@@ -1,6 +1,9 @@
+from __future__ import annotations
+
 import asyncio
 import time
 import shutil
+from typing import TYPE_CHECKING
 from uuid import uuid4
 from pathlib import Path
 from datetime import datetime
@@ -12,6 +15,9 @@ import log
 from enums import OrderStatus, SubTaskStatus
 from scraping import SubTaskType, ScrapeConfig, VALID_TASK_NAMES
 
+if TYPE_CHECKING:
+    pass
+
 
 # ── request models ──────────────────────────────────────────────
 
@@ -22,11 +28,39 @@ class SubmitOrderRequest(BaseModel):
 
     @field_validator("t")
     @classmethod
-    def validate_tasks(cls, v):
+    def validate_tasks(cls, v: list[str]) -> list[str]:
         for name in v:
             if name not in VALID_TASK_NAMES:
                 raise ValueError(f"unknown task '{name}' — valid: {sorted(VALID_TASK_NAMES)}")
         return v
+
+
+# ── response models (for /docs auto-generation) ────────────────
+
+class SubTaskStatusResponse(BaseModel):
+    type: str
+    status: str
+    progress: float
+    error: str | None
+
+class OrderStatusResponse(BaseModel):
+    uid: str
+    status: str
+    progress: float
+    error: str | None
+    subtasks: dict[str, SubTaskStatusResponse]
+    timestamps: dict[str, str]
+
+class SubmitOrderResponse(BaseModel):
+    uid: str
+
+class HealthResponse(BaseModel):
+    status: str
+
+class AllStatusResponse(BaseModel):
+    server: str
+    total_orders: int
+    orders: list[OrderStatusResponse]
 
 
 # ── timestamp tracker ───────────────────────────────────────────
@@ -34,10 +68,10 @@ class SubmitOrderRequest(BaseModel):
 class TimestampTracker:
     """records wall-clock times for named stages"""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._stamps: dict[str, float] = {}
 
-    def mark(self, stage: str):
+    def mark(self, stage: str) -> None:
         self._stamps[stage] = time.time()
 
     def get(self, stage: str) -> float | None:
@@ -60,18 +94,18 @@ class TimestampTracker:
 class SubTaskInfo:
     """lightweight per-subtask status tracker (lives inside OrderTask)"""
 
-    def __init__(self, task_type: SubTaskType):
+    def __init__(self, task_type: SubTaskType) -> None:
         self.type = task_type
         self.status = SubTaskStatus.CREATED
         self.error: str | None = None
         self.timestamps = TimestampTracker()
         self.timestamps.mark("created")
 
-    def set_status(self, status: SubTaskStatus):
+    def set_status(self, status: SubTaskStatus) -> None:
         self.status = status
         self.timestamps.mark(status.value)
 
-    def set_error(self, msg: str, status: SubTaskStatus = SubTaskStatus.FAILED):
+    def set_error(self, msg: str, status: SubTaskStatus = SubTaskStatus.FAILED) -> None:
         self.error = msg
         self.set_status(status)
 
@@ -92,7 +126,7 @@ class OrderTask:
     owns its lifecycle: create -> start -> (scraping updates it) -> done.
     """
 
-    def __init__(self, username: str, password: str, task_names: list[str]):
+    def __init__(self, username: str, password: str, task_names: list[str]) -> None:
         self.uid = str(uuid4())
         self.username = username
         self.password = password
@@ -114,11 +148,11 @@ class OrderTask:
 
     # ── status helpers ──────────────────────────────────────
 
-    def set_status(self, status: OrderStatus):
+    def set_status(self, status: OrderStatus) -> None:
         self.status = status
         self.timestamps.mark(status.value)
 
-    def set_error(self, msg: str, status: OrderStatus = OrderStatus.FAILED):
+    def set_error(self, msg: str, status: OrderStatus = OrderStatus.FAILED) -> None:
         self.error = msg
         self.set_status(status)
 
@@ -127,7 +161,7 @@ class OrderTask:
 
     # ── lifecycle ───────────────────────────────────────────
 
-    def start(self):
+    def start(self) -> None:
         """kick off scraping as a background asyncio task"""
         from scrapingManager import run_scraping
 
@@ -139,12 +173,33 @@ class OrderTask:
             temp_dir=str(self.temp_dir),
         )
 
-        self._task = asyncio.create_task(run_scraping(self, scrape_config))
+        # password handed off to scrape_config — no need to keep it around
+        self.password = ""
+
+        async def _run_with_timeout() -> None:
+            try:
+                await asyncio.wait_for(
+                    run_scraping(self, scrape_config),
+                    timeout=config.MAX_SCRAPE_SECONDS,
+                )
+            except asyncio.TimeoutError:
+                log.error("order", f"[{self.uid[:8]}] timed out after {config.MAX_SCRAPE_SECONDS}s")
+                self.set_error(
+                    f"scraping timed out after {config.MAX_SCRAPE_SECONDS}s",
+                    OrderStatus.TIMED_OUT,
+                )
+
+        self._task = asyncio.create_task(_run_with_timeout())
         self._task.add_done_callback(self._on_done)
 
-    def _on_done(self, task: asyncio.Task):
+    def cancel(self) -> None:
+        """cancel the scraping task if still running"""
+        if self._task and not self._task.done():
+            self._task.cancel()
+
+    def _on_done(self, task: asyncio.Task) -> None:
         """callback when the scraping coroutine finishes (success or crash)"""
-        exc = task.exception()
+        exc = task.exception() if not task.cancelled() else None
         if exc:
             log.error("order", f"[{self.uid[:8]}] scraping crashed: {exc}")
             self.set_error(str(exc))
@@ -162,11 +217,14 @@ class OrderTask:
             shutil.copy(output_file, out_path)
 
         if self.temp_dir.exists():
-            shutil.rmtree(self.temp_dir, ignore_errors=True)
+            try:
+                shutil.rmtree(self.temp_dir)
+            except OSError as e:
+                log.warn("order", f"[{self.uid[:8]}] temp cleanup failed: {e}")
 
         log.info("order", f"[{self.uid[:8]}] final status: {self.status.value}")
 
-    def _derive_status(self):
+    def _derive_status(self) -> None:
         """figure out order status from subtask results"""
         subs = list(self.subtasks.values())
         all_done = all(SubTaskStatus.is_terminal(s.status) for s in subs)

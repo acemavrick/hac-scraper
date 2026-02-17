@@ -12,3 +12,4 @@ PORT = int(os.getenv("PORT", "5301"))
 CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*").split(",")
 BROWSER_HEADLESS = os.getenv("BROWSER_HEADLESS", "true").lower() == "true"
 MAX_CONCURRENT_SCRAPES = int(os.getenv("MAX_CONCURRENT_SCRAPES", "3"))
+MAX_SCRAPE_SECONDS = int(os.getenv("MAX_SCRAPE_SECONDS", "120"))

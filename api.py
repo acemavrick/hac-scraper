@@ -1,4 +1,6 @@
+import re
 import asyncio
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -50,21 +52,31 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    # shutdown
+    # shutdown — cancel cleanup loop + in-flight scraping, then await them
     cleanup_task.cancel()
-    # cancel any in-flight scraping tasks
     for order in task_store.values():
-        if order._task and not order._task.done():
-            order._task.cancel()
+        order.cancel()
+
+    pending = [
+        o._task for o in task_store.values()
+        if o._task and not o._task.done()
+    ]
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+
     await browser.shutdown()
     log.info("api", "shut down")
 
 
 app = FastAPI(
     title="HAC Scraper API",
-    version="0.2.0",
+    version="0.3.0",
     default_response_class=ORJSONResponse,
     lifespan=lifespan,
+    swagger_ui_parameters={
+        "tryItOutEnabled": False,
+        "supportedSubmitMethods": [],
+    },
 )
 
 app.add_middleware(
@@ -77,15 +89,19 @@ app.add_middleware(
 
 # ── endpoints ───────────────────────────────────────────────────
 
-@app.get("/health")
+_SAFE_UNAME = re.compile(r"^[a-zA-Z0-9._-]+$")
+
+
+@app.get("/health", response_model=classes.HealthResponse)
 async def health():
+    """basic liveness probe"""
     return {"status": "ok"}
 
 
-@app.get("/allstatus")
+@app.get("/allstatus", response_model=classes.AllStatusResponse)
 async def get_all_status(key: str):
-    """admin endpoint — pass key as query param"""
-    if key != config.ADMIN_KEY:
+    """admin endpoint — returns status of all orders. pass key as query param."""
+    if not secrets.compare_digest(key, config.ADMIN_KEY):
         raise HTTPException(status_code=401, detail="unauthorized")
 
     return {
@@ -95,8 +111,9 @@ async def get_all_status(key: str):
     }
 
 
-@app.get("/order/status")
+@app.get("/order/status", response_model=classes.OrderStatusResponse)
 async def get_order_status(uid: str):
+    """poll an order's current status + subtask breakdown"""
     order = task_store.get(uid)
     if not order:
         raise HTTPException(status_code=404, detail="order not found")
@@ -104,8 +121,9 @@ async def get_order_status(uid: str):
     return order.to_status_dict()
 
 
-@app.post("/order/submit")
+@app.post("/order/submit", response_model=classes.SubmitOrderResponse)
 async def submit_order(request: classes.SubmitOrderRequest):
+    """submit a new scraping order — returns a uid to poll with"""
     order = classes.OrderTask(request.u, request.p, request.t)
     task_store[order.uid] = order
     order.start()
@@ -115,6 +133,10 @@ async def submit_order(request: classes.SubmitOrderRequest):
 
 @app.get("/download")
 async def download_order(uname: str, uid: str):
+    """download completed order output as JSON"""
+    if not _SAFE_UNAME.match(uname):
+        raise HTTPException(status_code=400, detail="invalid username format")
+
     output_file = Path(config.OUT_DIR) / f"{uname}_{uid}.json"
     if not output_file.exists():
         raise HTTPException(status_code=404, detail="order not found")

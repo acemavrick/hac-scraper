@@ -6,7 +6,6 @@ ported from other/hac_old/parser.py.
 import re
 from bs4 import BeautifulSoup
 
-_DECIMAL = re.compile(r"[0-9\.]")
 _PERC = re.compile(r"[0-9\.%]")
 
 
@@ -15,7 +14,7 @@ def _acronym(s: str) -> str:
     return "".join(x[0] for x in re.split(r"[\W_]", s) if x)
 
 
-def parse_transcript(html: str) -> dict:
+def parse_transcript(html: str) -> dict[str, dict]:
     soup = BeautifulSoup(html, "html.parser")
 
     if "transcript has not been generated" in soup.text:
@@ -61,7 +60,7 @@ def parse_transcript(html: str) -> dict:
     return transcript
 
 
-def parse_schedule(html: str) -> dict:
+def parse_schedule(html: str) -> dict[str, dict]:
     soup = BeautifulSoup(html, "html.parser")
 
     header_row = soup.find("tr", {"class": "sg-asp-table-header-row"})
@@ -83,7 +82,7 @@ def parse_schedule(html: str) -> dict:
     return schedule
 
 
-def parse_assignments(runs: dict) -> dict:
+def parse_assignments(runs: dict[str, str]) -> dict[str, dict]:
     """
     runs: {run_title: html_string} — one entry per grading period.
     returns parsed assignment data keyed by run, plus an acronyms map.
@@ -162,7 +161,31 @@ def parse_assignments(runs: dict) -> dict:
     return all_runs
 
 
-def parse_attendance(months: dict) -> dict:
+_TIME_RE = re.compile(r"^\d{1,2}:\d{2}:\d{2}\s*[AP]M$", re.IGNORECASE)
+
+
+def _group_events(raw: str) -> str:
+    """group newline-separated tokens into pipe-delimited events.
+    each event is period,status[,time] — a new period number starts a new event."""
+    tokens = [t.strip() for t in raw.split("\n") if t.strip()]
+    events: list[str] = []
+    current: list[str] = []
+
+    for token in tokens:
+        # a bare number signals the start of a new event (period)
+        if token.isdigit() and current:
+            events.append(",".join(current))
+            current = [token]
+        else:
+            current.append(token)
+
+    if current:
+        events.append(",".join(current))
+
+    return "|".join(events)
+
+
+def parse_attendance(months: dict[str, str]) -> dict[str, dict]:
     """
     months: {month_label: html_string} — e.g. {"January 2026": "<html>..."}.
     returns parsed attendance keyed by month name, sorted chronologically.
@@ -182,9 +205,14 @@ def parse_attendance(months: dict) -> dict:
                 if day.text:
                     key = day.text.strip()
                     title = day.get("title")
-                    dates[key] = title.strip().replace("\n", ",") if title else ""
+                    if title:
+                        # group newline-separated tokens into events
+                        # each event starts with a period number: pd,status[,time]
+                        dates[key] = _group_events(title.strip())
 
-        attendance[month_name] = {"month": month_name, "year": year, "dates": dates}
+        # only include months that have events
+        if dates:
+            attendance[month_name] = {"month": month_name, "year": year, "dates": dates}
 
     # sort by year then month order
     _MONTH_ORDER = [
