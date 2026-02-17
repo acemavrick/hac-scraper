@@ -15,12 +15,12 @@ import log
 from enums import OrderStatus, SubTaskStatus
 from scrapingUtility import SubTaskType, ScrapeConfig, VALID_TASK_NAMES
 
-
 if TYPE_CHECKING:
     pass
 
 
 # ── request models ──────────────────────────────────────────────
+
 
 class SubmitOrderRequest(BaseModel):
     u: str = Field(description="username")
@@ -32,17 +32,21 @@ class SubmitOrderRequest(BaseModel):
     def validate_tasks(cls, v: list[str]) -> list[str]:
         for name in v:
             if name not in VALID_TASK_NAMES:
-                raise ValueError(f"unknown task '{name}' — valid: {sorted(VALID_TASK_NAMES)}")
+                raise ValueError(
+                    f"unknown task '{name}' — valid: {sorted(VALID_TASK_NAMES)}"
+                )
         return v
 
 
 # ── response models (for /docs auto-generation) ────────────────
+
 
 class SubTaskStatusResponse(BaseModel):
     type: str
     status: str
     progress: float
     error: str | None
+
 
 class OrderStatusResponse(BaseModel):
     uid: str
@@ -52,11 +56,14 @@ class OrderStatusResponse(BaseModel):
     subtasks: dict[str, SubTaskStatusResponse]
     timestamps: dict[str, str]
 
+
 class SubmitOrderResponse(BaseModel):
     uid: str
 
+
 class HealthResponse(BaseModel):
     status: str
+
 
 class AllStatusResponse(BaseModel):
     server: str
@@ -65,6 +72,7 @@ class AllStatusResponse(BaseModel):
 
 
 # ── timestamp tracker ───────────────────────────────────────────
+
 
 class TimestampTracker:
     """records wall-clock times for named stages"""
@@ -83,7 +91,9 @@ class TimestampTracker:
         return datetime.fromtimestamp(ts).isoformat() if ts else None
 
     def all_formatted(self) -> dict[str, str]:
-        return {s: datetime.fromtimestamp(t).isoformat() for s, t in self._stamps.items()}
+        return {
+            s: datetime.fromtimestamp(t).isoformat() for s, t in self._stamps.items()
+        }
 
     def duration(self, start: str, end: str) -> float | None:
         s, e = self.get(start), self.get(end)
@@ -91,6 +101,7 @@ class TimestampTracker:
 
 
 # ── subtask tracking ────────────────────────────────────────────
+
 
 class SubTaskInfo:
     """lightweight per-subtask status tracker (lives inside OrderTask)"""
@@ -120,6 +131,7 @@ class SubTaskInfo:
 
 
 # ── order task ──────────────────────────────────────────────────
+
 
 class OrderTask:
     """
@@ -187,7 +199,10 @@ class OrderTask:
                     timeout=config.MAX_SCRAPE_SECONDS,
                 )
             except asyncio.TimeoutError:
-                log.error("order", f"[{self.uid[:8]}] timed out after {config.MAX_SCRAPE_SECONDS}s")
+                log.error(
+                    "order",
+                    f"[{self.uid[:8]}] timed out after {config.MAX_SCRAPE_SECONDS}s",
+                )
                 self.set_error(
                     f"scraping timed out after {config.MAX_SCRAPE_SECONDS}s",
                     OrderStatus.TIMED_OUT,
@@ -250,7 +265,8 @@ class OrderTask:
         subs = list(self.subtasks.values())
         total_progress = (
             sum(SubTaskStatus.progress(s.status) for s in subs) / len(subs)
-            if subs else 0.0
+            if subs
+            else 0.0
         )
 
         return {

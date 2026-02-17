@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 SALT_LEN = 32
 NONCE_LEN = 12
-KEY_LEN = 32        # 256-bit
+KEY_LEN = 32  # 256-bit
 KDF_ITERATIONS = 600_000
 
 

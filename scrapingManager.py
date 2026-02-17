@@ -29,9 +29,7 @@ SEL_LOGIN_PASS = "input[name='LogOnDetails.Password']"
 SEL_LOGIN_BTN = "button:has-text('Sign In')"
 
 SEL_ASSIGN_DROPDOWN = "#combobox_plnMain_ddlReportCardRuns"
-SEL_ASSIGN_INPUT = (
-    "#combobox_plnMain_ddlReportCardRuns > input.sg-combobox-input.ui-autocomplete-input"
-)
+SEL_ASSIGN_INPUT = "#combobox_plnMain_ddlReportCardRuns > input.sg-combobox-input.ui-autocomplete-input"
 
 SEL_ATT_MONTH_LABEL = 'td[align="center"][style*="width:70%"]'
 SEL_ATT_NEXT = 'a[title="Go to the next month"]'
@@ -82,7 +80,12 @@ async def run_scraping(order: OrderTask, scrape_config: ScrapeConfig) -> None:
                 "tasks": results,
             }
             out_path = Path(scrape_config.temp_dir) / "output.enc"
-            _encrypted_write(out_path, orjson.dumps(output), scrape_config.derived_key, scrape_config.key_salt)
+            _encrypted_write(
+                out_path,
+                orjson.dumps(output),
+                scrape_config.derived_key,
+                scrape_config.key_salt,
+            )
             log.good(src, f"[{order.uid[:8]}] encrypted output written")
 
         except Exception as e:
@@ -94,6 +97,7 @@ async def run_scraping(order: OrderTask, scrape_config: ScrapeConfig) -> None:
 
 
 # ── login ───────────────────────────────────────────────────────
+
 
 async def _login(ctx: BrowserContext, cfg: ScrapeConfig, src: str) -> bool:
     """fill creds, submit, check if we actually got in"""
@@ -122,8 +126,12 @@ async def _login(ctx: BrowserContext, cfg: ScrapeConfig, src: str) -> bool:
 
 # ── subtask dispatch ────────────────────────────────────────────
 
+
 async def _run_subtasks(
-    ctx: BrowserContext, order: OrderTask, cfg: ScrapeConfig, src: str,
+    ctx: BrowserContext,
+    order: OrderTask,
+    cfg: ScrapeConfig,
+    src: str,
 ) -> dict:
     """run all requested subtasks in parallel, updating order.subtasks along the way"""
 
@@ -148,23 +156,34 @@ async def _run_subtasks(
 
 
 async def _dispatch(
-    ctx: BrowserContext, task_type: SubTaskType, cfg: ScrapeConfig, src: str,
+    ctx: BrowserContext,
+    task_type: SubTaskType,
+    cfg: ScrapeConfig,
+    src: str,
     sub: SubTaskInfo,
 ) -> dict:
     """route to the right scraper function"""
     match task_type:
         case SubTaskType.TRANSCRIPT:
-            return await _scrape_simple(ctx, cfg.urls["transcript"], parser.parse_transcript, src, sub)
+            return await _scrape_simple(
+                ctx, cfg.urls["transcript"], parser.parse_transcript, src, sub
+            )
         case SubTaskType.SCHEDULE:
-            return await _scrape_simple(ctx, cfg.urls["schedule"], parser.parse_schedule, src, sub)
+            return await _scrape_simple(
+                ctx, cfg.urls["schedule"], parser.parse_schedule, src, sub
+            )
         case SubTaskType.ATTENDANCE:
             return await _scrape_attendance(ctx, cfg, src, sub)
 
 
 # ── shared simple scraper (transcript + schedule are identical flow) ──
 
+
 async def _scrape_simple(
-    ctx: BrowserContext, url: str, parse_fn: Callable[[str], dict], src: str,
+    ctx: BrowserContext,
+    url: str,
+    parse_fn: Callable[[str], dict],
+    src: str,
     sub: SubTaskInfo,
 ) -> dict:
     """fetch a single page + parse it — works for any scraper with a 1:1 url-to-parser mapping"""
@@ -196,8 +215,12 @@ async def _scrape_simple(
 
 # ── attendance (dual-page navigation) ──────────────────────────
 
+
 async def _scrape_attendance(
-    ctx: BrowserContext, cfg: ScrapeConfig, src: str, sub: SubTaskInfo,
+    ctx: BrowserContext,
+    cfg: ScrapeConfig,
+    src: str,
+    sub: SubTaskInfo,
 ) -> dict:
     """
     dual-page attendance: one page goes forward, one backward.

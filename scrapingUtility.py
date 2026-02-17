@@ -29,6 +29,7 @@ VALID_TASK_NAMES = {t.value for t in SubTaskType}
 @dataclass
 class ScrapeConfig:
     """everything the scraping layer needs to do its job"""
+
     username: str
     password: str
     tasks: list[SubTaskType]

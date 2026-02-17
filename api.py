@@ -26,6 +26,7 @@ task_store: dict[str, classes.OrderTask] = {}
 async def _ttl_cleanup():
     """periodically evict completed orders older than TTL"""
     import time
+
     while True:
         await asyncio.sleep(60)
         now = time.time()
@@ -59,6 +60,7 @@ def _cleanup_orphaned_temp():
 
 # ── lifespan ────────────────────────────────────────────────────
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # startup
@@ -76,10 +78,7 @@ async def lifespan(app: FastAPI):
     for order in task_store.values():
         order.cancel()
 
-    pending = [
-        o._task for o in task_store.values()
-        if o._task and not o._task.done()
-    ]
+    pending = [o._task for o in task_store.values() if o._task and not o._task.done()]
     if pending:
         await asyncio.gather(*pending, return_exceptions=True)
 
