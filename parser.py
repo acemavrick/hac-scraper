@@ -22,9 +22,15 @@ def parse_transcript(html: str) -> dict[str, dict]:
 
     transcript = {}
     for group in soup.find_all("td", {"class": "sg-transcript-group"}):
-        year = group.find("span", {"id": re.compile(r"plnMain_rpTranscriptGroup_lblYearValue_.")}).text.strip()
-        grade = group.find("span", {"id": re.compile(r"plnMain_rpTranscriptGroup_lblGradeValue.")}).text.strip()
-        building = group.find("span", {"id": re.compile(r"plnMain_rpTranscriptGroup_lblBuildingValue_.")}).text.strip()
+        year = group.find(
+            "span", {"id": re.compile(r"plnMain_rpTranscriptGroup_lblYearValue_.")}
+        ).text.strip()
+        grade = group.find(
+            "span", {"id": re.compile(r"plnMain_rpTranscriptGroup_lblGradeValue.")}
+        ).text.strip()
+        building = group.find(
+            "span", {"id": re.compile(r"plnMain_rpTranscriptGroup_lblBuildingValue_.")}
+        ).text.strip()
 
         header = group.find("tr", {"class": "sg-asp-table-header-row"})
         col_names = [td.text.strip() for td in header.find_all("td")]
@@ -44,8 +50,12 @@ def parse_transcript(html: str) -> dict[str, dict]:
         }
 
     # gpa + rank (at the bottom of the page)
-    gpa_el = soup.find("span", {"id": re.compile(r"plnMain_rpTranscriptGroup_lblGPACum.")})
-    rank_el = soup.find("span", {"id": re.compile(r"plnMain_rpTranscriptGroup_lblGPARank.")})
+    gpa_el = soup.find(
+        "span", {"id": re.compile(r"plnMain_rpTranscriptGroup_lblGPACum.")}
+    )
+    rank_el = soup.find(
+        "span", {"id": re.compile(r"plnMain_rpTranscriptGroup_lblGPARank.")}
+    )
     gpa = gpa_el.text.strip() if gpa_el else ""
     rank_text = rank_el.text.strip() if rank_el else ""
     r, out_of = re.split(r"\s+/\s+", rank_text) if "/" in rank_text else ("", "")
@@ -135,7 +145,9 @@ def parse_assignments(runs: dict[str, str]) -> dict[str, dict]:
             cat_table = cat_div.find("table", {"class": "sg-asp-table"})
             cat_rows = []
             for row in cat_table.find_all("tr"):
-                cat_rows.append([td.text.strip().replace("%", "") for td in row.find_all("td")])
+                cat_rows.append(
+                    [td.text.strip().replace("%", "") for td in row.find_all("td")]
+                )
 
             # format header — add spaces before capitals (e.g. "WeightedGrade" -> "Weighted Grade")
             header = cat_rows.pop(0)
@@ -216,8 +228,18 @@ def parse_attendance(months: dict[str, str]) -> dict[str, dict]:
 
     # sort by year then month order
     _MONTH_ORDER = [
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December",
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
     ]
     sorted_keys = sorted(
         attendance.keys(),

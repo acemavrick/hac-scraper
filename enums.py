@@ -3,6 +3,7 @@ import enum
 
 class OrderStatus(enum.Enum):
     """order-level lifecycle states"""
+
     CREATED = "created"
     QUEUED = "queued"
     AUTHENTICATING = "authenticating"
@@ -18,8 +19,12 @@ class OrderStatus(enum.Enum):
     @classmethod
     def is_terminal(cls, status: "OrderStatus") -> bool:
         return status in {
-            cls.COMPLETE, cls.PARTIAL, cls.FAILED,
-            cls.FAILED_AUTH, cls.CANCELED, cls.TIMED_OUT,
+            cls.COMPLETE,
+            cls.PARTIAL,
+            cls.FAILED,
+            cls.FAILED_AUTH,
+            cls.CANCELED,
+            cls.TIMED_OUT,
         }
 
     @classmethod
@@ -45,6 +50,7 @@ class OrderStatus(enum.Enum):
 
 class SubTaskStatus(enum.Enum):
     """per-subtask lifecycle states"""
+
     CREATED = "created"
     ACCEPTED = "accepted"
     SCRAPING = "scraping"
@@ -59,8 +65,11 @@ class SubTaskStatus(enum.Enum):
     @classmethod
     def is_terminal(cls, status: "SubTaskStatus") -> bool:
         return status in {
-            cls.COMPLETE, cls.SCRAPING_FAILED,
-            cls.PARSING_FAILED, cls.FAILED, cls.TIMED_OUT,
+            cls.COMPLETE,
+            cls.SCRAPING_FAILED,
+            cls.PARSING_FAILED,
+            cls.FAILED,
+            cls.TIMED_OUT,
         }
 
     @classmethod

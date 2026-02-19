@@ -6,10 +6,13 @@ import gc
 
 DEFAULT_TIMEOUT = 10000  # 10 seconds
 
-ROUTE_FILTER = lambda route: \
-    route.abort() if route.request.resource_type in ["image", "stylesheet", "font",
-                                                    "media", "manifest", "other"] \
-        else route.continue_()
+ROUTE_FILTER = lambda route: (
+    route.abort()
+    if route.request.resource_type
+    in ["image", "stylesheet", "font", "media", "manifest", "other"]
+    else route.continue_()
+)
+
 
 async def new_page(context: BrowserContext) -> Page:
     """Creates and returns a new page, with a route filter"""
@@ -18,6 +21,7 @@ async def new_page(context: BrowserContext) -> Page:
     page = await context.new_page()
     await page.route("**/*", ROUTE_FILTER)
     return page
+
 
 async def authenticate(context: BrowserContext, username: str, password: str) -> bool:
     page = None
@@ -45,13 +49,14 @@ async def authenticate(context: BrowserContext, username: str, password: str) ->
         if page:
             await page.close()
 
+
 async def setup_tasks(env_data: EnvData) -> list:
     tasks = []
     for task_type in env_data.tasks:
         match task_type:
             case SubTaskType.SCHEDULE:
                 # the None doesn't get passed?
-                tasks.append(ScheduleSubtask(env_data,new_page))
+                tasks.append(ScheduleSubtask(env_data, new_page))
             case _:
                 print(f"Unknown subtask type: {task_type}")
     if len(tasks) == 0:
@@ -63,7 +68,7 @@ async def setup_tasks(env_data: EnvData) -> list:
 
 
 async def mainRunner():
-    """ 
+    """
     Runs the main loop of the scraper.
     """
     # main loop: login, run subtasks, quit
@@ -75,45 +80,41 @@ async def mainRunner():
     display_env_data["password"] = "*****"  # hide password
     print(f"Env data (censored): {display_env_data}")
 
-    #-- part 0: setup
+    # -- part 0: setup
     env_data.context = None
     browser: any = None
     tasks: list[asyncio.Task] = await setup_tasks(env_data)
     if not tasks or len(tasks) == 0:
         print("No tasks to run. Exiting.")
         return
-    
-    #-- part 1: login
-    async with async_playwright() as apw:
-        browser = await apw.chromium.launch(headless=True,
-            args=[
-                '--disable-gpu',
-                '--disable-dev-shm-usage',
-                '--disable-accelerated-2d-canvas',
-                '--no-first-run',
-                '--disable extensions',
-                
-                '--disable-speech-api',
-                '--disable-hang-monitor',
-                
-                '--disable-threaded-animation',
-                '--disable-threaded-scrolling',
-                '--disable-composited-antialiasing',
-                '--disable-smooth-scrolling',
-                
-                '--disable-background-networking',
-                '--disable-default-apps',
-                '--disable-sync',
-                '--disable-component-update',
 
-                '--disable-notifications',
-                '--disable-infobars',
-                
-                '--enable-fast-unload',
-                '--disable-logging',
-                '--no-default-browser-check',
-                '--no-pings',
-            ]
+    # -- part 1: login
+    async with async_playwright() as apw:
+        browser = await apw.chromium.launch(
+            headless=True,
+            args=[
+                "--disable-gpu",
+                "--disable-dev-shm-usage",
+                "--disable-accelerated-2d-canvas",
+                "--no-first-run",
+                "--disable extensions",
+                "--disable-speech-api",
+                "--disable-hang-monitor",
+                "--disable-threaded-animation",
+                "--disable-threaded-scrolling",
+                "--disable-composited-antialiasing",
+                "--disable-smooth-scrolling",
+                "--disable-background-networking",
+                "--disable-default-apps",
+                "--disable-sync",
+                "--disable-component-update",
+                "--disable-notifications",
+                "--disable-infobars",
+                "--enable-fast-unload",
+                "--disable-logging",
+                "--no-default-browser-check",
+                "--no-pings",
+            ],
         )
         env_data.context = await browser.new_context(
             viewport={"width": 800, "height": 600},
@@ -124,7 +125,9 @@ async def mainRunner():
 
         # wrap the entire process in a try/except/finally to ensure we close the browser
         try:
-            login_success = await authenticate(env_data.context, env_data.username, env_data.password)
+            login_success = await authenticate(
+                env_data.context, env_data.username, env_data.password
+            )
             if not login_success:
                 print("Login failed. Please check your credentials.")
                 return
@@ -138,8 +141,10 @@ async def mainRunner():
             #     f.write(content)
             # await page.close()
 
-            #-- part 2: run subtasks (in parallel)
-            future: asyncio.Future = await asyncio.gather(*tasks, return_exceptions=True)
+            # -- part 2: run subtasks (in parallel)
+            future: asyncio.Future = await asyncio.gather(
+                *tasks, return_exceptions=True
+            )
             if not future or len(future) == 0:
                 print("No results from subtasks.")
                 return
@@ -147,7 +152,7 @@ async def mainRunner():
             # print summary
             print("Future had " + str(len(future)), "task(s)")
             for result in future:
-               print(f"Subtask result: {result}")
+                print(f"Subtask result: {result}")
         except Exception as e:
             print(f"Error during main execution: {e}")
         finally:
@@ -157,6 +162,8 @@ async def mainRunner():
                 await browser.close()
             gc.collect()
 
+
 if __name__ == "__main__":
     import asyncio
+
     asyncio.run(mainRunner())

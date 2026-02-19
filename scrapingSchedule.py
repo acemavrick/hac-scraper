@@ -1,11 +1,12 @@
 from scrapingUtility import *
 from bs4 import BeautifulSoup
 
+
 class ScheduleSubtask(SubTask):
     # scraping schedule data
     def __init__(self, env_data: EnvData, new_page) -> None:
         super().__init__(env_data, SubTaskType.SCHEDULE, new_page)
-    
+
     async def run(self):
         try:
             await self.download()
@@ -15,7 +16,7 @@ class ScheduleSubtask(SubTask):
             print(f"Error during schedule scraping: {e}")
 
             return (self.type, False)
-        
+
     async def download(self):
         page = await self._new_page(self._env_data.context)
         await page.goto(DEF_URLS["schedule"])
@@ -24,7 +25,7 @@ class ScheduleSubtask(SubTask):
             f.write(content)
         # no need to await?
         await page.close()
-    
+
     async def parse(self):
         with open(self.type.value + ".html", "r") as f:
             content = f.read()
@@ -40,15 +41,19 @@ class ScheduleSubtask(SubTask):
             # find contact info
             contact = cols[teacherCol].find("a")
             if contact:
-                tableSchedule[-1].append(contact.get("href").strip().replace("mailto:", ""))
+                tableSchedule[-1].append(
+                    contact.get("href").strip().replace("mailto:", "")
+                )
             else:
                 tableSchedule[-1].append("")
-        
+
         # build dict (for JSON dumping)
         scheduleDict = {}
         for row in tableSchedule:
-            scheduleDict[row[0]] = {colNames[i]: row[i] for i in range(1, len(colNames))}
-        
+            scheduleDict[row[0]] = {
+                colNames[i]: row[i] for i in range(1, len(colNames))
+            }
+
         # dump
         with open(self.type.value + ".out", "wb") as f:
             f.write(orjson.dumps(scheduleDict))
